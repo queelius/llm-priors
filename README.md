@@ -1,6 +1,6 @@
-# LLM-Bayes: Hybrid Bayesian Network Structure Learning
+# LLM-Priors: Intelligent Initialization for Classical Algorithms
 
-A research project demonstrating how Large Language Models (LLMs) can serve as intelligent priors for classical Bayesian network structure learning algorithms, achieving significant performance improvements over traditional approaches.
+A research project demonstrating how Large Language Models (LLMs) can serve as intelligent priors for classical algorithms, with a focus on Bayesian network structure learning where we achieve 49.8% average improvement over traditional approaches.
 
 ## Key Results
 
@@ -11,7 +11,7 @@ A research project demonstrating how Large Language Models (LLMs) can serve as i
 ## Project Structure
 
 ```
-llm-bayes/
+llm-priors/
 ├── llm_bayes/              # Core implementation
 │   ├── hybrid_system.py    # Main hybrid learning system
 │   ├── llm_interface.py    # Ollama LLM interface
@@ -62,8 +62,8 @@ Combining LLM priors with data-driven learning achieves better results than eith
 ## Citation
 
 ```bibtex
-@article{llmbayes2024,
-  title={LLMs as Intelligent Priors for Bayesian Network Structure Learning},
+@article{llmpriors2024,
+  title={LLMs as Intelligent Priors: Enhancing Classical Algorithms Through Learned Initialization},
   author={...},
   year={2024}
 }

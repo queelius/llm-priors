@@ -43,7 +43,7 @@ class EnhancedGraphRAG:
 
         # Use better embeddings if available
         self.use_embeddings = use_embeddings
-        self.ollama_url = "http://192.168.0.225:11434"
+        self.ollama_url = "http://localhost:11434"
         self.embedding_model = "nomic-embed-text"
 
         if use_embeddings:

@@ -17,7 +17,7 @@ class OptimizedStructureGenerator:
     Enhanced LLM-based Bayesian Network structure generator with optimized prompts
     """
 
-    def __init__(self, ollama_host: str = "http://192.168.0.225:11434",
+    def __init__(self, ollama_host: str = "http://localhost:11434",
                  model: str = "qwen2.5vl:latest"):
         self.client = ollama.Client(host=ollama_host)
         self.model = model

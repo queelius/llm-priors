@@ -13,7 +13,6 @@ import json
 import time
 
 from llm_bayes.hybrid_system import HybridBayesianNetwork, HybridConfig
-from llm_bayes.rl_training import BayesianNetworkEnvironment, PPOTrainer, RLConfig
 from llm_bayes.tool_augmented_inference import ToolAugmentedInference, InferenceQuery
 from llm_bayes.benchmarks import load_asia_network, evaluate_structure_learning
 
@@ -81,76 +80,6 @@ def test_hybrid_system():
     hybrid.visualize(save_path="outputs/hybrid_structures.png")
 
     return hybrid, learned_model
-
-
-def test_rl_training():
-    """Test the RL training component"""
-    print("\n" + "="*70)
-    print("TEST 2: REINFORCEMENT LEARNING TRAINING")
-    print("="*70)
-
-    # Create small dataset for faster training
-    true_model, data = load_asia_network()
-    true_dag = nx.DiGraph(true_model.edges())
-
-    # Use subset of data for speed
-    data_subset = data.sample(n=500, random_state=42)
-
-    # Create RL environment
-    env = BayesianNetworkEnvironment(data_subset, true_dag)
-
-    # Configure RL training
-    config = RLConfig(
-        learning_rate=1e-3,
-        episodes=100,  # Reduced for demo
-        max_steps_per_episode=30,
-        batch_size=16,
-        buffer_size=1000
-    )
-
-    # Create trainer
-    trainer = PPOTrainer(env, config)
-
-    print("\n🎮 Starting RL Training...")
-    print(f"   Episodes: {config.episodes}")
-    print(f"   Learning rate: {config.learning_rate}")
-    print(f"   Batch size: {config.batch_size}")
-
-    # Train
-    training_metrics = trainer.train(episodes=100)
-
-    # Get learned structure
-    learned_structure = trainer.get_learned_structure()
-
-    # Evaluate
-    metrics = evaluate_structure_learning(list(true_dag.edges()), list(learned_structure.edges()))
-
-    print(f"\n📊 RL Training Results:")
-    print(f"   Final SHD: {metrics['shd']}")
-    print(f"   Final F1 Score: {metrics['f1']:.3f}")
-    print(f"   Avg Reward (last 20): {np.mean(training_metrics['episode_rewards'][-20:]):.2f}")
-
-    # Plot training curve
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4))
-
-    ax1.plot(training_metrics['episode_rewards'])
-    ax1.set_xlabel('Episode')
-    ax1.set_ylabel('Reward')
-    ax1.set_title('Training Rewards')
-    ax1.grid(True, alpha=0.3)
-
-    ax2.plot(training_metrics['episode_scores'])
-    ax2.set_xlabel('Episode')
-    ax2.set_ylabel('BIC Score')
-    ax2.set_title('Structure Scores')
-    ax2.grid(True, alpha=0.3)
-
-    plt.suptitle('RL Training Progress')
-    plt.tight_layout()
-    plt.savefig('outputs/rl_training.png')
-    plt.show()
-
-    return learned_structure
 
 
 def test_tool_augmented_inference(model):
@@ -237,12 +166,8 @@ def test_complete_pipeline():
     print("\n📌 Step 1: Learning structure with hybrid approach...")
     hybrid, learned_model = test_hybrid_system()
 
-    # Step 2: RL Refinement (optional, shown separately)
-    # print("\n📌 Step 2: Refining with RL...")
-    # rl_structure = test_rl_training()
-
-    # Step 3: Tool-Augmented Inference
-    print("\n📌 Step 3: Performing tool-augmented inference...")
+    # Step 2: Tool-Augmented Inference
+    print("\n📌 Step 2: Performing tool-augmented inference...")
     inference_system = test_tool_augmented_inference(learned_model)
 
     # Summary statistics
@@ -256,11 +181,10 @@ def test_complete_pipeline():
     print(f"      - {metrics['llm_edges']} edges from LLM")
     print(f"      - {metrics['data_edges']} edges from data")
     print(f"      - {metrics['final_edges']} edges in final model")
-    print(f"   2. RL training capability")
-    print(f"   3. Tool-augmented inference with LLM")
-    print(f"   4. Natural language query processing")
-    print(f"   5. Batch inference API")
-    print(f"   6. Causal reasoning explanations")
+    print(f"   2. Tool-augmented inference with LLM")
+    print(f"   3. Natural language query processing")
+    print(f"   4. Batch inference API")
+    print(f"   5. Causal reasoning explanations")
 
     return hybrid, inference_system
 
@@ -369,7 +293,6 @@ if __name__ == "__main__":
     print("="*70)
     print("\n✅ Successfully implemented and tested:")
     print("   • Hybrid structure learning (LLM + Classical)")
-    print("   • Reinforcement learning refinement")
     print("   • Tool-augmented inference")
     print("   • Natural language query processing")
     print("   • Complete benchmark comparisons")

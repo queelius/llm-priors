@@ -12,13 +12,7 @@ Successfully implemented a complete hybrid system that combines Large Language M
   2. Data-Driven Structure Learning (Hill Climbing, PC, GES)
   3. Hybrid Integration combining both approaches
 
-### 2. Reinforcement Learning Training (`llm_bayes/rl_training.py`)
-- **PPOTrainer** for RL-based structure refinement
-- **BayesianNetworkEnvironment** implementing the "BN-Gym"
-- Actions: add/remove/reverse edges
-- Reward: BIC score improvement with edge penalty
-
-### 3. Tool-Augmented Inference (`llm_bayes/tool_augmented_inference.py`)
+### 2. Tool-Augmented Inference (`llm_bayes/tool_augmented_inference.py`)
 - Natural language query processing
 - Tools for:
   - Marginal and conditional probabilities
@@ -28,7 +22,7 @@ Successfully implemented a complete hybrid system that combines Large Language M
   - Path analysis
   - Sensitivity analysis
 
-### 4. Benchmarking Suite (`llm_bayes/benchmarks.py`)
+### 3. Benchmarking Suite (`llm_bayes/benchmarks.py`)
 - Asia network implementation
 - Evaluation metrics: SHD, Precision, Recall, F1
 - Comparison framework for multiple algorithms
@@ -85,7 +79,6 @@ result = inference.query_with_llm("What is the probability of lung cancer given 
 1. **Weighted Edge Combination**: Simple yet effective method for combining LLM and data-driven structures
 2. **LLM Few-Shot Prompting**: Provides examples to guide structure proposal
 3. **Tool-Augmented Inference**: Natural language interface with specialized inference tools
-4. **RL Refinement**: Optional PPO-based structure optimization
 
 ## Future Improvements
 1. Better prompt engineering for more accurate LLM proposals

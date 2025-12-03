@@ -27,16 +27,18 @@ import ollama
 @dataclass
 class HybridConfig:
     """Configuration for hybrid system"""
-    llm_host: str = "http://192.168.0.225:11434"
+    llm_host: str = "http://localhost:11434"
     llm_model: str = "qwen2.5vl:latest"
     structure_learning_algorithm: str = "hill_climb"  # hill_climb, pc, ges
     scoring_method: str = "bic"  # bic, k2, bdeu
     max_iterations: int = 100
     use_llm_proposal: bool = True
     use_data_refinement: bool = True
-    llm_weight: float = 0.5  # Weight between LLM and data-driven
+    llm_weight: float = 0.3  # Weight for LLM edges (0.3 = favor data-driven)
+    integration_mode: str = "weighted"  # "weighted" or "union"
     temperature: float = 0.7
     few_shot_examples: int = 3
+    n_llm_samples: int = 1  # Number of LLM structure proposals to try
 
 
 class HybridBayesianNetwork:
@@ -49,7 +51,8 @@ class HybridBayesianNetwork:
         self.client = ollama.Client(host=self.config.llm_host)
 
         # Components
-        self.llm_structure = None
+        self.llm_structures = []  # Multiple LLM proposals
+        self.llm_structure = None  # Best LLM proposal (for compatibility)
         self.data_structure = None
         self.final_structure = None
         self.model = None
@@ -88,12 +91,21 @@ class HybridBayesianNetwork:
         print(f"Samples: {len(data)}")
         print(f"Config: LLM={self.config.use_llm_proposal}, Data={self.config.use_data_refinement}")
 
-        # Step 1: LLM Structure Proposal
+        # Step 1: LLM Structure Proposal(s)
         if self.config.use_llm_proposal:
-            print("\n📊 Step 1: LLM Structure Proposal")
+            n_samples = self.config.n_llm_samples
+            print(f"\n📊 Step 1: LLM Structure Proposal ({n_samples} sample{'s' if n_samples > 1 else ''})")
             llm_start = time.time()
-            self.llm_structure = self._llm_propose_structure(variables, variable_descriptions)
+
+            self.llm_structures = []
+            for i in range(n_samples):
+                structure = self._llm_propose_structure(variables, variable_descriptions)
+                self.llm_structures.append(structure)
+                if n_samples > 1:
+                    print(f"   Sample {i+1}: {len(structure.edges())} edges")
+
             self.metrics['llm_time'] = time.time() - llm_start
+            self.llm_structure = self.llm_structures[0]  # Default to first for compatibility
             self.metrics['llm_edges'] = len(self.llm_structure.edges())
             print(f"   LLM proposed {self.metrics['llm_edges']} edges in {self.metrics['llm_time']:.2f}s")
 
@@ -162,7 +174,17 @@ class HybridBayesianNetwork:
 
     def _data_driven_learning(self, data: pd.DataFrame) -> nx.DiGraph:
         """
-        Classical structure learning from data
+        Classical structure learning from data.
+
+        When multiple LLM proposals are available, runs hill climbing from each
+        and keeps the best result (highest BIC score).
+
+        # TODO: Implement tabu search - maintain list of recently visited states
+        #       to avoid cycling back to them
+        # TODO: Implement simulated annealing - accept worse moves with decreasing
+        #       probability to escape local optima
+        # TODO: Implement beam search - maintain top-k candidates instead of
+        #       just the single best structure
         """
         if self.config.structure_learning_algorithm == "hill_climb":
             # Hill Climbing with specified scoring
@@ -174,29 +196,49 @@ class HybridBayesianNetwork:
                 scoring = BDeu(data)
 
             hc = HillClimbSearch(data)
+            from pgmpy.base import DAG
 
-            # Use LLM structure as starting point if available
-            if self.llm_structure and len(self.llm_structure.edges()) > 0:
-                # Create a DAG with all variables and LLM-proposed edges
-                from pgmpy.base import DAG
-                start_dag = DAG()
-                start_dag.add_nodes_from(data.columns)
+            best_model = None
+            best_score = float('-inf')
+            data_vars = set(data.columns)
 
-                # Add valid edges
-                data_vars = set(data.columns)
-                for edge in self.llm_structure.edges():
-                    if edge[0] in data_vars and edge[1] in data_vars:
-                        start_dag.add_edge(edge[0], edge[1])
+            # Get starting points: LLM proposals or empty
+            if self.llm_structures:
+                starting_points = self.llm_structures
             else:
-                start_dag = None
+                starting_points = [None]  # Empty start
 
-            best_model = hc.estimate(
-                scoring_method=scoring,
-                start_dag=start_dag,
-                max_iter=self.config.max_iterations
-            )
+            # Try hill climbing from each LLM proposal
+            for i, llm_struct in enumerate(starting_points):
+                if llm_struct is not None and len(llm_struct.edges()) > 0:
+                    start_dag = DAG()
+                    start_dag.add_nodes_from(data.columns)
+                    for edge in llm_struct.edges():
+                        if edge[0] in data_vars and edge[1] in data_vars:
+                            start_dag.add_edge(edge[0], edge[1])
+                else:
+                    start_dag = None
+
+                candidate_model = hc.estimate(
+                    scoring_method=scoring,
+                    start_dag=start_dag,
+                    max_iter=self.config.max_iterations
+                )
+                candidate_score = scoring.score(candidate_model)
+
+                # Keep if better (higher score = better for BIC in pgmpy)
+                if candidate_score > best_score:
+                    best_model = candidate_model
+                    best_score = candidate_score
+                    # Update which LLM structure was best
+                    if llm_struct is not None:
+                        self.llm_structure = llm_struct
+
+                if len(starting_points) > 1:
+                    print(f"      Prior {i+1}: score={candidate_score:.2f}, edges={len(candidate_model.edges())}")
 
             G = nx.DiGraph(best_model.edges())
+            G.add_nodes_from(data.columns)  # Ensure all variables included
 
         elif self.config.structure_learning_algorithm == "pc":
             # PC Algorithm (constraint-based)
@@ -234,37 +276,40 @@ class HybridBayesianNetwork:
 
     def _weighted_combination(self, data: pd.DataFrame) -> nx.DiGraph:
         """
-        Combine LLM and data structures using weighted scoring
+        Combine LLM and data structures.
+
+        Modes:
+        - "weighted": Include edges based on llm_weight threshold
+        - "union": Include all edges from both structures
         """
         variables = list(data.columns)
 
-        # Simple combination: use union with preference for edges that appear in both
         llm_edges = set(self.llm_structure.edges())
         data_edges = set(self.data_structure.edges())
 
-        # Edges in both get full weight
-        common_edges = llm_edges & data_edges
+        if self.config.integration_mode == "union":
+            # Union: include all edges from both
+            final_edges = list(llm_edges | data_edges)
+        else:
+            # Weighted: threshold-based inclusion
+            common_edges = llm_edges & data_edges
+            llm_only = llm_edges - data_edges
+            data_only = data_edges - llm_edges
 
-        # Edges only in LLM get weighted by llm_weight
-        llm_only = llm_edges - data_edges
+            # Start with common edges (always included)
+            final_edges = list(common_edges)
 
-        # Edges only in data get weighted by (1 - llm_weight)
-        data_only = data_edges - llm_edges
+            # Add LLM-only edges if LLM weight is high
+            if self.config.llm_weight > 0.5:
+                final_edges.extend(llm_only)
 
-        # Start with common edges
-        final_edges = list(common_edges)
+            # Add data-only edges if data weight is high
+            if (1 - self.config.llm_weight) > 0.5:
+                final_edges.extend(data_only)
 
-        # Add LLM-only edges if weight is high enough
-        if self.config.llm_weight > 0.5:
-            final_edges.extend(llm_only)
-
-        # Add data-only edges if data weight is high enough
-        if (1 - self.config.llm_weight) > 0.5:
-            final_edges.extend(data_only)
-
-        # If no edges selected, use data edges (they're more reliable)
-        if not final_edges:
-            final_edges = list(data_edges)
+            # Fallback: if no edges, use data edges
+            if not final_edges:
+                final_edges = list(data_edges)
 
         # Create final DAG
         G = nx.DiGraph()
@@ -287,26 +332,21 @@ class HybridBayesianNetwork:
 Given a set of variables, propose a directed acyclic graph (DAG) structure that represents
 plausible causal relationships between them.
 
+IMPORTANT: Use the EXACT variable names provided. Do not rename or paraphrase them.
+
 EXAMPLES:
 
-Variables: [Smoking, Cancer, X-ray, Dyspnea]
+Variables: [smoke, cancer, xray, dysp]
 DAG:
-Smoking -> Cancer
-Cancer -> X-ray
-Cancer -> Dyspnea
+smoke -> cancer
+cancer -> xray
+cancer -> dysp
 
-Variables: [Rain, Sprinkler, Wet Grass, Slippery]
+Variables: [rain, sprinkler, wet_grass, slippery]
 DAG:
-Rain -> Wet Grass
-Sprinkler -> Wet Grass
-Wet Grass -> Slippery
-
-Variables: [Age, Education, Income, Happiness]
-DAG:
-Age -> Education
-Age -> Income
-Education -> Income
-Income -> Happiness
+rain -> wet_grass
+sprinkler -> wet_grass
+wet_grass -> slippery
 
 YOUR TASK:
 """
@@ -319,9 +359,9 @@ YOUR TASK:
                 prompt += f"  {var}: {desc}\n"
 
         prompt += """
-Propose a DAG structure for these variables. List each edge on a separate line
-in the format "Parent -> Child". Only include edges you are confident about.
-Ensure the structure is acyclic (no loops).
+Propose a DAG structure using ONLY the exact variable names listed above.
+List each edge on a separate line in the format "parent -> child".
+Only include edges you are confident about. Ensure no cycles.
 
 DAG:
 """

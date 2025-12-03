@@ -32,7 +32,7 @@ class ToolAugmentedInference:
 
     def __init__(self,
                  model: DiscreteBayesianNetwork,
-                 llm_host: str = "http://192.168.0.225:11434",
+                 llm_host: str = "http://localhost:11434",
                  llm_model: str = "qwen2.5vl:latest"):
         self.model = model
         self.client = ollama.Client(host=llm_host)
